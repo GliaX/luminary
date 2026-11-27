@@ -1,0 +1,5 @@
+# local/runtime material
+/.env
+*.secret
+*.log
+kubeconfig*

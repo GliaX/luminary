@@ -1,0 +1,89 @@
+# Glia Luminary — user.glia.org
+
+[Luminary](https://github.com/wheelybird/luminary) (LDAP account manager) at
+**https://user.glia.org**, replacing LAM and FusionDirectory.
+
+- Directory: cluster OpenLDAP at `ldaps://auth.glia.org:636`
+- Namespace `luminary`, image `ghcr.io/gliax/luminary:2.3.0-glia1`
+  (upstream `wheelybird/luminary` 2.3.0 + the account-id patch below)
+- TLS terminates at ingress (cert-manager, DNS-01); Luminary itself runs HTTP
+  (`NO_HTTPS=TRUE`) behind it.
+- IP allowlist (LAN, OpenVPN, office egress + droplet proxy IPs) on both the
+  droplet vhost and the ingress.
+
+## Request path
+
+```
+client -> DNS *.glia.org -> droplet nginx (allowlist + certbot TLS)
+       -> ingress-nginx LB 159.203.50.191 (allowlist includes droplet IPs)
+       -> luminary Service -> pod (Apache/Luminary, HTTP :80)
+```
+
+The droplet front is there because Gandi's authoritative servers keep serving
+`*.glia.org` for `user.glia.org` even though an explicit A record exists; the
+wildcard points at the droplet, so the vhost proxies to the cluster. The vhost
+source is `deploy/nginx-user.glia.org.conf` (install as
+`/etc/nginx/sites-available/user.glia.org`, symlink into `sites-enabled`,
+`nginx -t && nginx -s reload`).
+
+## Why a patched image
+
+This directory stores people as `cn=<Full Name>,...` with `uid` as an
+attribute. Luminary 2.3.0 derives the logged-in account id from the DN with a
+`uid=.../cn=...` regex, which finds nothing on cn-style DNs and refuses the
+login. `image/patch-account-id.php` replaces that with the account attribute
+from the LDAP result (falling back to the submitted username). The build fails
+if the upstream block is not found.
+
+Two more directory-shape adjustments are done via supported env vars:
+
+- `FORCE_RFC2307BIS=TRUE` + `LDAP_GROUP_MEMBERSHIP_ATTRIBUTE=member` and
+  `LDAP_GROUP_MEMBERSHIP_USES_UID=FALSE` — the tree uses `groupOfNames`/`member`
+  (`root_admin` is the admin group), not `uniqueMember`.
+- `LDAP_USER_OU=users`, `LDAP_GROUP_OU=groups`, `LDAP_ADMINS_GROUP=root_admin`.
+
+## Secrets (not in this repo)
+
+```bash
+kubectl -n luminary create secret generic luminary-ldap \
+  --from-literal=password='<ldap cn=admin password>'
+kubectl -n luminary create secret generic ghcr-pull \
+  --from-file=.dockerconfigjson="$HOME/.docker/config.json" \
+  --type=kubernetes.io/dockerconfigjson
+```
+
+## Build / deploy
+
+```bash
+make build      # builds ghcr.io/gliax/luminary:2.3.0-glia1
+make push
+make deploy     # kubectl apply -f deploy/luminary.yaml
+```
+
+## LDAP app-data entries
+
+Luminary expects its own storage entries; these were created once via its
+setup flow:
+
+- `cn=lastUID,dc=emlondon,dc=ca` (device, serialnumber)
+- `cn=lastGID,dc=emlondon,dc=ca` (device, serialnumber)
+- `ou=applications,dc=emlondon,dc=ca`
+- `cn=luminary,ou=applications,dc=emlondon,dc=ca` (device, extensibleObject)
+
+## Known limitations / quirks
+
+- Luminary assumes a flat directory: one `ou=users` and one `ou=groups`.
+  This tree nests org OUs under `ou=users` (`o=Glia`, `o=apil`, …), so its
+  setup page reports the OUs and `root_admin` as "missing" — false negatives;
+  the runtime searches subtrees and works. Don't run the setup "fix" for those
+  items.
+- New accounts created through Luminary land flat under `ou=users` (the
+  configured user OU), not under the org OUs.
+- Mail: only the standard `mail` attribute is editable. `gosaMailAccount`
+  aliases (`gosaMailAlternateAddress`) and gosa-style groups are not managed
+  by Luminary; that needs a custom module or scripts.
+- Group creation should be tested before relying on it: with RFC2307bis forced,
+  Luminary may add `groupOfUniqueNames`/`uniqueMember` to new groups. Set
+  `LDAP_GROUP_ADDITIONAL_OBJECTCLASSES` only after deciding the group model.
+- `root_admin` membership is the admin gate; non-members can log in but only
+  see their own home/profile pages (no account manager).

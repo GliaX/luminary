@@ -1,0 +1,147 @@
+# Luminary at user.glia.org — Glia deployment.
+#
+# Path: DNS *.glia.org -> droplet nginx (IP allowlist, certbot TLS) ->
+# ingress-nginx LB -> this Service. The ingress also whitelists the droplet IPs
+# so the proxy is allowed; direct clients from allowlisted ranges work too.
+#
+# LDAP: cluster OpenLDAP at ldaps://auth.glia.org:636.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: luminary
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: luminary
+  namespace: luminary
+  labels:
+    app: luminary
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: luminary
+  template:
+    metadata:
+      labels:
+        app: luminary
+    spec:
+      imagePullSecrets:
+        - name: ghcr-pull
+      containers:
+        - name: luminary
+          image: ghcr.io/gliax/luminary:2.3.0-glia1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+          env:
+            - name: LDAP_URI
+              value: "ldaps://auth.glia.org:636"
+            - name: LDAP_BASE_DN
+              value: "dc=emlondon,dc=ca"
+            - name: LDAP_ADMIN_BIND_DN
+              value: "cn=admin,dc=emlondon,dc=ca"
+            - name: LDAP_ADMIN_BIND_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: luminary-ldap
+                  key: password
+            - name: LDAP_USER_OU
+              value: "users"
+            - name: LDAP_GROUP_OU
+              value: "groups"
+            - name: LDAP_ADMINS_GROUP
+              value: "root_admin"
+            - name: FORCE_RFC2307BIS
+              value: "TRUE"
+            # This directory uses groupOfNames/member, not uniqueMember.
+            - name: LDAP_GROUP_MEMBERSHIP_ATTRIBUTE
+              value: "member"
+            - name: LDAP_GROUP_MEMBERSHIP_USES_UID
+              value: "FALSE"
+            - name: LDAP_ACCOUNT_ATTRIBUTE
+              value: "uid"
+            - name: LDAP_GROUP_ATTRIBUTE
+              value: "cn"
+            - name: LDAP_REQUIRE_STARTTLS
+              value: "FALSE"
+            - name: LDAP_IGNORE_CERT_ERRORS
+              value: "FALSE"
+            - name: NO_HTTPS
+              value: "TRUE"
+            - name: ORGANISATION_NAME
+              value: "Glia"
+            - name: DEFAULT_USER_GROUP
+              value: "emlondon"
+            - name: DEFAULT_USER_SHELL
+              value: "/bin/bash"
+            - name: USER_PRIVATE_GROUPS
+              value: "FALSE"
+            - name: EMAIL_DOMAIN
+              value: "glia.org"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: luminary
+  namespace: luminary
+  labels:
+    app: luminary
+spec:
+  selector:
+    app: luminary
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: luminary
+  namespace: luminary
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod-gandi-glia
+    kubernetes.io/ingress.class: nginx
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/whitelist-source-range: "192.168.1.0/24,10.8.0.0/24,153.68.105.224,127.0.0.1,159.203.38.198,174.138.112.166"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: user.glia.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: luminary
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - user.glia.org
+      secretName: luminary-tls
