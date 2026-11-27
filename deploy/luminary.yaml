@@ -31,7 +31,7 @@ spec:
         - name: ghcr-pull
       containers:
         - name: luminary
-          image: ghcr.io/gliax/luminary:2.3.0-glia1
+          image: ghcr.io/gliax/luminary:2.3.0-glia2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
@@ -50,6 +50,12 @@ spec:
                   key: password
             - name: LDAP_USER_OU
               value: "users"
+            # Users exist both directly under ou=users and under org-nested
+            # OUs (ou=users,o=Glia,...); search the whole tree, create flat.
+            - name: LDAP_USER_SEARCH_BASE
+              value: "dc=emlondon,dc=ca"
+            - name: LDAP_USER_CREATION_BASE
+              value: "ou=users,dc=emlondon,dc=ca"
             - name: LDAP_GROUP_OU
               value: "groups"
             - name: LDAP_ADMINS_GROUP

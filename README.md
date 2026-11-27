@@ -4,8 +4,8 @@
 **https://user.glia.org**, replacing LAM and FusionDirectory.
 
 - Directory: cluster OpenLDAP at `ldaps://auth.glia.org:636`
-- Namespace `luminary`, image `ghcr.io/gliax/luminary:2.3.0-glia1`
-  (upstream `wheelybird/luminary` 2.3.0 + the account-id patch below)
+- Namespace `luminary`, image `ghcr.io/gliax/luminary:2.3.0-glia2`
+  (upstream `wheelybird/luminary` 2.3.0 + the Glia patches below)
 - TLS terminates at ingress (cert-manager, DNS-01); Luminary itself runs HTTP
   (`NO_HTTPS=TRUE`) behind it.
 - **Public**: no IP allowlist on the droplet vhost or the ingress. Access is
@@ -30,9 +30,15 @@ cluster. The vhost source is `deploy/nginx-user.glia.org.conf` (install as
 This directory stores people as `cn=<Full Name>,...` with `uid` as an
 attribute. Luminary 2.3.0 derives the logged-in account id from the DN with a
 `uid=.../cn=...` regex, which finds nothing on cn-style DNs and refuses the
-login. `image/patch-account-id.php` replaces that with the account attribute
-from the LDAP result (falling back to the submitted username). The build fails
-if the upstream block is not found.
+login. `image/patch-glia.php` replaces that with the account attribute from the
+LDAP result (falling back to the submitted username).
+
+The same patch adds a configurable user search base. People exist both directly
+under `ou=users` and under org-nested OUs (`ou=users,o=Glia,...`); upstream
+hardcodes `ou=<LDAP_USER_OU>,<base>`, so the nested majority was invisible.
+`LDAP_USER_SEARCH_BASE=dc=emlondon,dc=ca` makes listings/login search the whole
+tree, while `LDAP_USER_CREATION_BASE=ou=users,dc=emlondon,dc=ca` keeps new
+accounts flat. The build fails if either upstream block is not found.
 
 Two more directory-shape adjustments are done via supported env vars:
 
@@ -54,7 +60,7 @@ kubectl -n luminary create secret generic ghcr-pull \
 ## Build / deploy
 
 ```bash
-make build      # builds ghcr.io/gliax/luminary:2.3.0-glia1
+make build      # builds ghcr.io/gliax/luminary:2.3.0-glia2
 make push
 make deploy     # kubectl apply -f deploy/luminary.yaml
 ```
@@ -71,13 +77,11 @@ setup flow:
 
 ## Known limitations / quirks
 
-- Luminary assumes a flat directory: one `ou=users` and one `ou=groups`.
-  This tree nests org OUs under `ou=users` (`o=Glia`, `o=apil`, …), so its
-  setup page reports the OUs and `root_admin` as "missing" — false negatives;
-  the runtime searches subtrees and works. Don't run the setup "fix" for those
-  items.
-- New accounts created through Luminary land flat under `ou=users` (the
-  configured user OU), not under the org OUs.
+- User searches span the whole tree (patched), so top-level and org-nested
+  people both appear. New accounts still land flat under `ou=users`, and the
+  group listing remains `ou=groups` only (org-nested groups are not listed).
+- The setup page still reports the OUs and `root_admin` as "missing" — false
+  negatives from its flat-directory checks. Don't run those "fix" items.
 - Mail: only the standard `mail` attribute is editable. `gosaMailAccount`
   aliases (`gosaMailAlternateAddress`) and gosa-style groups are not managed
   by Luminary; that needs a custom module or scripts.

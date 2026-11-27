@@ -1,4 +1,4 @@
-IMAGE ?= ghcr.io/gliax/luminary:2.3.0-glia1
+IMAGE ?= ghcr.io/gliax/luminary:2.3.0-glia2
 
 .PHONY: build push deploy
 
