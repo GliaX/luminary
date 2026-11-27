@@ -8,21 +8,20 @@
   (upstream `wheelybird/luminary` 2.3.0 + the account-id patch below)
 - TLS terminates at ingress (cert-manager, DNS-01); Luminary itself runs HTTP
   (`NO_HTTPS=TRUE`) behind it.
-- IP allowlist (LAN, OpenVPN, office egress + droplet proxy IPs) on both the
-  droplet vhost and the ingress.
+- **Public**: no IP allowlist on the droplet vhost or the ingress. Access is
+  gated by Luminary/LDAP authentication; the login rate limiter is active.
 
 ## Request path
 
 ```
-client -> DNS *.glia.org -> droplet nginx (allowlist + certbot TLS)
-       -> ingress-nginx LB 159.203.50.191 (allowlist includes droplet IPs)
+client -> DNS *.glia.org -> droplet nginx (certbot TLS)
+       -> ingress-nginx LB 159.203.50.191
        -> luminary Service -> pod (Apache/Luminary, HTTP :80)
 ```
 
-The droplet front is there because Gandi's authoritative servers keep serving
-`*.glia.org` for `user.glia.org` even though an explicit A record exists; the
-wildcard points at the droplet, so the vhost proxies to the cluster. The vhost
-source is `deploy/nginx-user.glia.org.conf` (install as
+The droplet front is there because `user.glia.org` resolves through the
+`*.glia.org` wildcard, which points at the droplet; the vhost proxies to the
+cluster. The vhost source is `deploy/nginx-user.glia.org.conf` (install as
 `/etc/nginx/sites-available/user.glia.org`, symlink into `sites-enabled`,
 `nginx -t && nginx -s reload`).
 
