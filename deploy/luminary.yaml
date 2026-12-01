@@ -87,6 +87,11 @@ spec:
               value: "FALSE"
             - name: EMAIL_DOMAIN
               value: "glia.org"
+            # sshPublicKey is not defined in the Glia LDAP schema. Keep it out
+            # of the profile form: an always-empty sshpublickey[] field made
+            # every profile save fail with "Undefined attribute type".
+            - name: USER_EDITABLE_ATTRIBUTES
+              value: "telephonenumber,mobile,displayname,description,title,jpegphoto"
           readinessProbe:
             httpGet:
               path: /

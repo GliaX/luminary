@@ -95,3 +95,8 @@ setup flow:
   `LDAP_GROUP_ADDITIONAL_OBJECTCLASSES` only after deciding the group model.
 - `root_admin` membership is the admin gate; non-members can log in but only
   see their own home/profile pages (no account manager).
+- Profile editing deliberately excludes `sshPublicKey`: the Glia LDAP schema
+  does not define it, and rendering an empty `sshpublickey[]` field made every
+  profile update fail with `Undefined attribute type`. Editable fields are
+  `telephonenumber`, `mobile`, `displayname`, `description`, `title` and
+  `jpegphoto` (500 KB limit).
