@@ -25,6 +25,11 @@ cluster. The vhost source is `deploy/nginx-user.glia.org.conf` (install as
 `/etc/nginx/sites-available/user.glia.org`, symlink into `sites-enabled`,
 `nginx -t && nginx -s reload`).
 
+Both nginx layers set `client_max_body_size 10m` so profile edits reach
+Luminary. The app keeps its own **500 KB** JPEG profile-photo limit; the proxy
+limit only prevents an opaque 413 and lets Luminary show its useful limit
+message.
+
 ## Why a patched image
 
 This directory stores people as `cn=<Full Name>,...` with `uid` as an
