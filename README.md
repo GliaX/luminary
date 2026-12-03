@@ -85,6 +85,10 @@ setup flow:
 - User searches span the whole tree (patched), so top-level and org-nested
   people both appear. New accounts still land flat under `ou=users`, and the
   group listing remains `ou=groups` only (org-nested groups are not listed).
+- Group membership supports both directory models in the same tree:
+  `groupOfNames`/`member` and `posixGroup`/`memberUid` (also
+  `groupOfUniqueNames`/`uniqueMember`). The account manager resolves each
+  group independently; it does not force one global membership attribute.
 - The setup page still reports the OUs and `root_admin` as "missing" — false
   negatives from its flat-directory checks. Don't run those "fix" items.
 - Mail: only the standard `mail` attribute is editable. `gosaMailAccount`
